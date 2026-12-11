@@ -254,9 +254,16 @@ GC_HELP
   if [[ -f ~/.anthropic_api_key ]]; then
     ANTHROPIC_API_KEY=$(tr -d '[:space:]' < ~/.anthropic_api_key)
   fi
+  # Without an API key, fall back to the Claude Code CLI (subscription login,
+  # e.g. CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` for unattended use).
+  local use_claude_cli=0
   if [[ -z "$ANTHROPIC_API_KEY" ]]; then
-    echo "No API key found at ~/.anthropic_api_key"
-    return 1
+    if command -v claude >/dev/null 2>&1; then
+      use_claude_cli=1
+    else
+      echo "No API key found at ~/.anthropic_api_key and no claude CLI on PATH"
+      return 1
+    fi
   fi
 
   # Limit diff but keep motivation clues
@@ -324,6 +331,16 @@ Examples (for style and abstraction only, do not copy content):
 
 User-provided intent:
 $intent"
+    fi
+
+    if (( use_claude_cli )); then
+      # Run outside the repo so the CLI does not load project context; no tools needed.
+      printf '%s\n\nDiff:\n%s\n' "$prompt" "$diff_excerpt" \
+        | (cd /tmp && claude -p --model haiku --tools "" 2>/dev/null) \
+        | sed 's/^```//;s/```$//;s/`//g' \
+        | grep -v '^[[:space:]]*$' \
+        | head -1
+      return
     fi
 
     curl -s https://api.anthropic.com/v1/messages \
